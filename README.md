@@ -72,7 +72,7 @@ En modo voz antepone la palabra de activación configurada (por defecto `navi`).
 | busca C++ | Búsqueda breve |
 | cuéntame un chiste | Chiste aleatorio del JSON |
 | qué hora es | Hora local de Windows |
-| tararea | Reproduce una melodía sintética original de 1,4 segundos |
+| tararea / toca una melodía | Reproduce la melodía. También acepta «área» y «tarea» como comandos completos. |
 | ayuda | Enumera las opciones |
 | salir / adiós | Detiene el asistente |
 
@@ -95,6 +95,18 @@ También puedes cambiar `recognition.engine` a `vosk` en `config.json`. El model
 La elección definitiva depende de tu acento y tu micrófono. Repite cinco veces “Navi, abre YouTube” y “Navi, busca en Google recetas de arepas” con cada motor. Compara aciertos y demora, primero en silencio y luego con ruido. Las pruebas con audio sintético no sustituyen esa comparación.
 
 ## Configuración y diagnóstico
+
+Para calibrar el micrófono, cierra el asistente y ejecuta
+`.\scripts\start.ps1 -Calibrate`. Sigue las indicaciones en silencio y luego
+pronuncia las tres frases a tu distancia habitual. La prueba funciona sin red y
+no ejecuta las órdenes. Guarda solo el dispositivo y los niveles en
+`personal/microphone.json`, fuera de Git. Si una muestra falla, se conserva
+el perfil anterior. Para volver al ajuste automático, retira ese archivo.
+
+Cada arranque mide dos segundos de ruido ambiente. Guarda silencio hasta ver
+“Escuchando…”. El umbral se mantiene fijo durante la sesión. Si cambia mucho
+el ruido, reinicia. Usa `.\scripts\start.ps1 -DebugVoice` para ver si se cargó
+el perfil. Esta prueba ajusta la sensibilidad, sin entrenar el modelo de idioma.
 
 `wake_aliases: ["navy"]` permite activar Navi cuando el reconocedor transcribe
 su nombre como “navy”. Se comparan palabras completas; “vi”, “me vi” y “happy”

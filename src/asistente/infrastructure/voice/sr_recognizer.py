@@ -3,6 +3,8 @@ import threading
 from array import array
 import math
 import sys
+from .calibration import load_level, noise_floor, threshold
+from .microphone_selection import resolve_input
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +30,14 @@ class GoogleDecoder:
 class MicrophoneRecognizer:
     """A single bounded worker captures and decodes; pause gates TTS feedback."""
 
-    def __init__(self, config: dict, decoder_factory, diagnostic=None):
+    def __init__(self, config: dict, decoder_factory, diagnostic=None, profile=None):
         import speech_recognition as sr
         self.sr = sr
         self.diagnostic = diagnostic or (lambda message: None)
         self.recognizer = sr.Recognizer()
         self.recognizer.operation_timeout = config["network_timeout"]
-        from asistente.infrastructure.voice.microphone_selection import resolve_input
         index, self.device_description = resolve_input(config)
+        self.speech = load_level(profile, self.device_description.rsplit(" · ", 1)[0])
         self.microphone = sr.Microphone(device_index=index)
         self.decoder = decoder_factory(self.recognizer)
         self.limit = config["phrase_time_limit"]
@@ -48,8 +50,15 @@ class MicrophoneRecognizer:
     def start(self, on_text, on_error) -> None:
         # Probe synchronously so missing/blocked microphones produce a clear startup error.
         with self.microphone as source:
-            self.recognizer.adjust_for_ambient_noise(source, duration=1.5)
-        self.diagnostic(f"Micrófono: {self.microphone.device_index!r} (None = predeterminado). Umbral: {self.recognizer.energy_threshold:.0f}")
+            noise = noise_floor(self.recognizer.record(source, duration=2))
+            if self.speech and noise >= self.speech:
+                print("El ruido supera tu nivel de voz habitual. Guarda silencio dos segundos más.", flush=True)
+                noise = min(noise, noise_floor(self.recognizer.record(source, duration=2)))
+                if noise >= self.speech:
+                    print("Ambiente demasiado ruidoso para el perfil. Acércate al micrófono o vuelve a calibrar.", flush=True)
+        self.recognizer.dynamic_energy_threshold = False
+        self.recognizer.energy_threshold = threshold(noise, self.speech)
+        self.diagnostic(f"Ruido: {noise:.0f}. Umbral: {self.recognizer.energy_threshold}. Perfil personal: {self.speech is not None}")
         self._thread = threading.Thread(target=self._listen, args=(on_text, on_error),
                                         name="microphone", daemon=True)
         self._thread.start()
@@ -76,8 +85,6 @@ class MicrophoneRecognizer:
                     if not self._stop.is_set() and not self._paused.is_set() and generation == self._generation and text:
                         self._paused.set()
                         on_text(text)
-                except self.sr.WaitTimeoutError:
-                    continue
                 except self.sr.UnknownValueError:
                     self.diagnostic("Se capturó audio, pero el motor no entendió palabras.")
                     continue

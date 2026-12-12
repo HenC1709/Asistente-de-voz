@@ -8,6 +8,7 @@ import pyttsx3
 from asistente.infrastructure.persistence.json_config import load_config
 from asistente.infrastructure.voice.sr_recognizer import GoogleDecoder, MicrophoneRecognizer
 from asistente.infrastructure.voice.vosk_recognizer import VoskDecoder
+from asistente.infrastructure.voice.microphone_selection import resolve_input
 from asistente.application.text_normalizer import normalize
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,8 @@ def main():
     parser.add_argument("--google", action="store_true", help="Send synthesized test WAV to Google")
     args = parser.parse_args()
     config = load_config(ROOT / "config.json")
-    microphone = sr.Microphone(device_index=config["recognition"]["microphone_index"])
+    index, _ = resolve_input(config["recognition"])
+    microphone = sr.Microphone(device_index=index)
     with microphone as source:
         data = source.stream.read(source.CHUNK)
         assert data, "El micrófono no devolvió muestras"

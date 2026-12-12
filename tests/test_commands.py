@@ -105,6 +105,15 @@ def test_unknown_does_not_execute_prefix(context):
     assert not web.urls
 
 
+@pytest.mark.parametrize("phrase", ["área", "area", "tarea", "toca una melodía"])
+def test_hum_aliases_only_as_whole_commands(context, phrase):
+    service, web, audio, _ = context
+    service.handle("busca " + phrase, require_wake_word=False)
+    assert web.urls and not audio.played
+    service.handle(phrase, require_wake_word=False)
+    assert audio.played
+
+
 def test_personality_and_exit(context):
     service, _, audio, _ = context
     assert "14:05" in service.handle("navi qué hora es").message

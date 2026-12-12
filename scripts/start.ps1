@@ -1,4 +1,4 @@
-param([switch]$Text, [switch]$Mute, [switch]$DryRun, [string]$Engine, [switch]$DebugVoice)
+param([switch]$Text, [switch]$Mute, [switch]$DryRun, [string]$Engine, [switch]$DebugVoice, [switch]$Calibrate)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $pythonExe = Join-Path $projectRoot '.venv\Scripts\python.exe'
@@ -9,6 +9,7 @@ if ($Mute) { $assistantArgs += '--mute' }
 if ($DryRun) { $assistantArgs += '--dry-run' }
 if ($Engine) { $assistantArgs += @('--engine', $Engine) }
 if ($DebugVoice) { $assistantArgs += '--debug-voice' }
+if ($Calibrate) { $assistantArgs += '--calibrate' }
 Push-Location (Join-Path $projectRoot 'src')
 try { & $pythonExe @assistantArgs; $assistantExit = $LASTEXITCODE }
 finally { Pop-Location }

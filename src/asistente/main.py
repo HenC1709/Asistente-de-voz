@@ -2,7 +2,7 @@
 import argparse
 import logging
 from pathlib import Path
-from queue import Queue, Empty, Full
+from queue import Queue, Empty
 import time
 
 from asistente.domain.entities import CommandResult
@@ -30,7 +30,7 @@ def build_service(config, phrases, web, player, clock, monotonic=time.monotonic)
                     WebSearch(web, phrases), parameterized=True)
     router.register(("cuentame un chiste", "dime un chiste", "chiste"), TellJoke(phrases))
     router.register(("que hora es", "dime la hora", "hora"), TellTime(phrases, clock))
-    router.register(("tararea", "tararear"), HumSong(phrases, player))
+    router.register(("tararea", "tararear", "área", "tarea", "toca una melodía"), HumSong(phrases, player))
     router.register(("ayuda", "comandos"), lambda _: CommandResult(phrases.get("help")))
     router.register(("salir", "adios", "hasta luego"), lambda _: CommandResult(phrases.get("goodbye"), True))
     return AssistantService(router, phrases, config["wake_word"], config["wake_timeout_seconds"], monotonic, tuple(config.get("wake_aliases", [])))
@@ -46,6 +46,7 @@ def parser():
     result.add_argument("--engine", choices=("google", "vosk"), help="Motor de reconocimiento")
     result.add_argument("--check", action="store_true", help="Validar configuración y datos, escribir log y salir")
     result.add_argument("--list-microphones", action="store_true")
+    result.add_argument("--calibrate", action="store_true", help="Medir ruido y voz localmente")
     result.add_argument("--list-voices", action="store_true")
     result.add_argument("--debug-voice", action="store_true", help="Mostrar captura y transcripciones solo en consola")
     result.add_argument("--microphone", type=int, help="Índice del micrófono para esta sesión")
@@ -66,6 +67,11 @@ def main(argv=None) -> int:
             if args.microphone < 0:
                 raise ValueError("El índice del micrófono debe ser no negativo.")
             config["recognition"]["microphone_index"] = args.microphone
+        profile = PROJECT_ROOT / "personal" / "microphone.json"
+        if args.calibrate:
+            from asistente.infrastructure.voice.calibration import calibrate
+            calibrate(config["recognition"], profile)
+            return 0
         phrases = JsonPhrases(PROJECT_ROOT / "data")
         if args.check:
             print("Configuración y frases válidas. Log: logs/asistente.log")
@@ -155,22 +161,16 @@ def main(argv=None) -> int:
                 model = args.config.resolve().parent / model
             factory = lambda _: VoskDecoder(model)
         diagnostic = (lambda message: print(f"[Diagnóstico] {message}", flush=True)) if args.debug_voice else None
-        listener = MicrophoneRecognizer(settings, factory, diagnostic=diagnostic)
+        listener = MicrophoneRecognizer(settings, factory, diagnostic=diagnostic, profile=profile)
         print(f"Micrófono seleccionado: {listener.device_description}", flush=True)
-        events = Queue(maxsize=4)
-
-        def offer(kind, payload):
-            try:
-                events.put_nowait((kind, payload))
-            except Full:
-                pass
+        events = Queue()
 
         if config.get("require_wake_word", True):
             respond(f"Listo. Di {config['wake_word']} y un comando.")
         else:
             respond("Listo. Di directamente un comando, por ejemplo: cuéntame un chiste.")
         print("Calibrando micrófono; guarda silencio un momento. Ctrl+C para terminar.")
-        listener.start(lambda text: offer("text", text), lambda error: offer("error", error))
+        listener.start(lambda text: events.put(("text", text)), lambda error: events.put(("error", error)))
         print("Escuchando…", flush=True)
         while True:
             try:
@@ -183,20 +183,13 @@ def main(argv=None) -> int:
                 logger.warning("Reconocimiento: %s", payload)
                 print("No pude escuchar/transcribir. Revisa micrófono e internet, o usa --text.")
                 continue
-            # Pause through both actions and TTS, including melody playback.
+            # The capture worker already paused before enqueueing the transcript.
             if args.debug_voice:
                 print(f"[Diagnóstico] Entendí: {payload!r}", flush=True)
-            listener.pause()
             try:
                 if execute(payload, voice=True):
                     break
             finally:
-                # Do not execute stale speech captured before the previous response.
-                while not events.empty():
-                    try:
-                        events.get_nowait()
-                    except Empty:
-                        break
                 listener.resume()
         return 0
     except KeyboardInterrupt:
